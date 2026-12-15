@@ -879,6 +879,227 @@ body {
   margin-bottom: 16px;
 }
 
+/* Order book (Level 1 / Level 2 ladder) */
+.orderbook-panel {
+  padding: 20px;
+  margin-top: 16px;
+}
+
+.orderbook-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.orderbook-meta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.orderbook-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(156, 221, 190, 0.14);
+  color: var(--mint);
+  border: 1px solid rgba(156, 221, 190, 0.35);
+}
+
+.orderbook-state {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.orderbook-live-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.orderbook-live-toggle input {
+  accent-color: var(--mint);
+  margin: 0;
+}
+
+.orderbook-summary {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.orderbook-stat {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 10px 12px;
+}
+
+.orderbook-stat-label {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+}
+
+.orderbook-stat-value {
+  display: block;
+  margin-top: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.orderbook-stat-value.positive,
+.orderbook-imbalance-labels .positive,
+.orderbook-price.positive {
+  color: var(--mint);
+}
+
+.orderbook-stat-value.negative,
+.orderbook-imbalance-labels .negative,
+.orderbook-price.negative {
+  color: var(--negative);
+}
+
+.orderbook-imbalance {
+  margin-bottom: 14px;
+}
+
+.orderbook-imbalance-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 5px;
+}
+
+.orderbook-imbalance-bar {
+  display: flex;
+  height: 7px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface-soft);
+}
+
+.orderbook-imbalance-bid {
+  background: var(--mint);
+  transition: width 0.25s ease;
+}
+
+.orderbook-imbalance-ask {
+  background: var(--negative);
+  transition: width 0.25s ease;
+}
+
+.orderbook-ladder {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.orderbook-side {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.orderbook-col-head,
+.orderbook-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: center;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.orderbook-col-head {
+  background: #202f27;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+
+.orderbook-row {
+  position: relative;
+  border-bottom: 1px solid #26362e;
+}
+
+.orderbook-row:last-child {
+  border-bottom: 0;
+}
+
+.orderbook-row > span {
+  position: relative;
+  z-index: 1;
+}
+
+.orderbook-depth-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition: width 0.2s ease;
+}
+
+.orderbook-depth-bar.bid {
+  right: 0;
+  background: rgba(156, 221, 190, 0.12);
+}
+
+.orderbook-depth-bar.ask {
+  left: 0;
+  background: rgba(232, 155, 138, 0.14);
+}
+
+.orderbook-venue {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.orderbook-price {
+  font-weight: 700;
+}
+
+.orderbook-footnote {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.orderbook-footnote code {
+  color: var(--ink);
+  background: var(--surface-soft);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+}
+
+.orderbook-col-head .align-right,
+.orderbook-row .align-right {
+  text-align: right;
+}
+
 /* Stock analyzer view */
 .stock-analyzer-controls {
   display: flex;
@@ -1189,6 +1410,14 @@ body {
   }
 
   .intraday-top-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .orderbook-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .orderbook-ladder {
     grid-template-columns: 1fr;
   }
 

@@ -783,6 +783,94 @@ app.get('/api/history/:symbol', async (req, res) => {
   }
 });
 
+async function fetchYahooOrderBook(symbol) {
+  const json = await fetchYahooAuthedJson(
+    crumb =>
+      `https://query2.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(symbol)}&crumb=${encodeURIComponent(crumb)}`,
+  );
+
+  const quote = json.quoteResponse?.result?.[0];
+  if (!quote) {
+    throw new Error(`No quote data returned for ${symbol}.`);
+  }
+
+  const exchange = quote.fullExchangeName || quote.exchange || 'US';
+  const bidPrice = toNumber(quote.bid, NaN);
+  const askPrice = toNumber(quote.ask, NaN);
+  // Yahoo Finance reports US equity L1 bidSize/askSize in 100-share round lots.
+  const bidSize = toNumber(quote.bidSize, 0) * 100;
+  const askSize = toNumber(quote.askSize, 0) * 100;
+
+  const bids =
+    Number.isFinite(bidPrice) && bidPrice > 0
+      ? [{ level: 1, price: bidPrice, size: bidSize, exchange }]
+      : [];
+  const asks =
+    Number.isFinite(askPrice) && askPrice > 0
+      ? [{ level: 1, price: askPrice, size: askSize, exchange }]
+      : [];
+
+  const regularMarketPrice = toNumber(quote.regularMarketPrice, NaN);
+  const preMarketPrice = toNumber(quote.preMarketPrice, NaN);
+  const postMarketPrice = toNumber(quote.postMarketPrice, NaN);
+
+  const lastPrice =
+    quote.marketState === 'PRE' && Number.isFinite(preMarketPrice)
+      ? preMarketPrice
+      : (quote.marketState === 'POST' || quote.marketState === 'POSTPOST') &&
+          Number.isFinite(postMarketPrice)
+        ? postMarketPrice
+        : regularMarketPrice;
+
+  const hasBothSides = bids.length > 0 && asks.length > 0;
+  const spread = hasBothSides ? asks[0].price - bids[0].price : null;
+  const midPrice = hasBothSides ? (asks[0].price + bids[0].price) / 2 : null;
+  const spreadPct = hasBothSides && midPrice ? (spread / midPrice) * 100 : null;
+
+  return {
+    symbol,
+    level: 1,
+    provider: 'Yahoo Finance (Level 1)',
+    marketState: quote.marketState || 'UNKNOWN',
+    exchange,
+    lastPrice: Number.isFinite(lastPrice) ? lastPrice : null,
+    regularMarketPrice: Number.isFinite(regularMarketPrice) ? regularMarketPrice : null,
+    preMarketPrice: Number.isFinite(preMarketPrice) ? preMarketPrice : null,
+    postMarketPrice: Number.isFinite(postMarketPrice) ? postMarketPrice : null,
+    spread,
+    spreadPct,
+    midPrice,
+    bids,
+    asks,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+// Plug a Level 2 provider (e.g. Databento or IBKR) here when an API key is configured.
+async function fetchOrderBook(symbol) {
+  return fetchYahooOrderBook(symbol);
+}
+
+app.get('/api/orderbook/:symbol', async (req, res) => {
+  const symbol = String(req.params.symbol || '').toUpperCase();
+  if (!/^[A-Z0-9.^=_-]{1,20}$/.test(symbol)) {
+    return res.status(400).json({ error: 'Invalid ticker.' });
+  }
+
+  res.set('Cache-Control', 'no-store');
+
+  try {
+    const data = await cached(
+      `orderbook:${symbol}`,
+      () => fetchOrderBook(symbol),
+      3_000,
+    );
+    res.json(data);
+  } catch (error) {
+    res.status(502).json({ error: `Could not load order book for ${symbol}: ${error.message}` });
+  }
+});
+
 app.get('/api/inspector/:symbol', async (req, res) => {
   const symbol = String(req.params.symbol || '').toUpperCase();
   if (!/^[A-Z0-9.^=_-]{1,20}$/.test(symbol)) {

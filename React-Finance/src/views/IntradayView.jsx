@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Chart } from '../components/Chart';
 import { DataTable } from '../components/DataTable';
 import { Metric } from '../components/Metric';
+import { OrderBook } from '../components/OrderBook';
 import { TickerSelect } from '../components/TickerSelect';
 import { useHistory } from '../hooks/useHistory';
 import { money, pct, validRows } from '../utils/format';
@@ -162,6 +163,8 @@ export function IntradayView({
           />
         </section>
       </div>
+
+      <OrderBook ticker={ticker} refresh={refresh} />
     </>
   );
 }

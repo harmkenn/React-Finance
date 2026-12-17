@@ -893,22 +893,27 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
 
-app.use(express.static(distDirectory));
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'API route not found.' });
+});
 
-app.get('*', (req, res, next) => {
-  if (req.path.startsWith('/api/')) {
-    return res.status(404).json({ error: 'API route not found.' });
-  }
-  if (!fs.existsSync(indexHtmlPath)) {
-    return res
-      .status(503)
-      .send('Frontend bundle not found. Run "npm run build" in React-Finance first.');
-  }
-  res.sendFile(indexHtmlPath, error => {
-    if (error) next(error);
+if (!process.env.VERCEL) {
+  app.use(express.static(distDirectory));
+
+  app.get('*', (_req, res, next) => {
+    if (!fs.existsSync(indexHtmlPath)) {
+      return res
+        .status(503)
+        .send('Frontend bundle not found. Run "npm run build" in React-Finance first.');
+    }
+    res.sendFile(indexHtmlPath, error => {
+      if (error) next(error);
+    });
   });
-});
 
-app.listen(port, () => {
-  console.log(`Market API listening on ${port}`);
-});
+  app.listen(port, () => {
+    console.log(`Market API listening on ${port}`);
+  });
+}
+
+export default app;

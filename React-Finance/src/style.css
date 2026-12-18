@@ -1363,6 +1363,392 @@ body {
   color: var(--negative);
 }
 
+/* Pre-trade short guardrails, exposure cap & wash-sale panels */
+.guardrail-panel {
+  padding: 18px 20px;
+  margin-top: 16px;
+  border-left: 4px solid var(--mint);
+}
+
+.guardrail-panel.risk-extreme {
+  border-left-color: #d94b4b;
+}
+
+.guardrail-panel.risk-high {
+  border-left-color: #ff7f0e;
+}
+
+.guardrail-panel.risk-moderate {
+  border-left-color: #f4d03f;
+}
+
+.guardrail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.risk-badge,
+.rollover-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 4px;
+  letter-spacing: 0.4px;
+}
+
+.risk-badge.risk-extreme {
+  background: rgba(217, 75, 75, 0.22);
+  color: #ff9c9c;
+  border: 1px solid rgba(217, 75, 75, 0.5);
+}
+
+.risk-badge.risk-high {
+  background: rgba(255, 127, 14, 0.2);
+  color: #ffc285;
+  border: 1px solid rgba(255, 127, 14, 0.45);
+}
+
+.risk-badge.risk-moderate {
+  background: rgba(244, 208, 63, 0.16);
+  color: #f7df79;
+  border: 1px solid rgba(244, 208, 63, 0.4);
+}
+
+.risk-badge.risk-low {
+  background: rgba(156, 221, 190, 0.15);
+  color: var(--mint);
+  border: 1px solid rgba(156, 221, 190, 0.35);
+}
+
+.rollover-badge.confirmed {
+  background: rgba(156, 221, 190, 0.15);
+  color: var(--mint);
+  border: 1px solid rgba(156, 221, 190, 0.35);
+}
+
+.rollover-badge.pullback {
+  background: rgba(244, 208, 63, 0.16);
+  color: #f7df79;
+  border: 1px solid rgba(244, 208, 63, 0.35);
+}
+
+.rollover-badge.squeezing {
+  background: rgba(232, 155, 138, 0.18);
+  color: #f4aca0;
+  border: 1px solid rgba(232, 155, 138, 0.45);
+}
+
+.guardrail-rule-box {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 11px 13px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.guardrail-warning-banner {
+  margin-top: 10px;
+  background: rgba(178, 34, 34, 0.2);
+  border: 1px solid rgba(241, 148, 138, 0.45);
+  border-radius: 7px;
+  padding: 10px 13px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #ffd5d0;
+}
+
+.guardrail-yearend-banner {
+  margin-bottom: 10px;
+  background: rgba(244, 208, 63, 0.14);
+  border: 1px solid rgba(244, 208, 63, 0.4);
+  border-radius: 7px;
+  padding: 9px 13px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #f7e48b;
+}
+
+.guardrail-meter-note {
+  margin-top: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 9px 12px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.guardrail-meter-note strong {
+  color: var(--ink);
+}
+
+.guardrail-reasons {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.guardrail-reasons li {
+  margin: 4px 0;
+}
+
+.guardrail-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+}
+
+.guardrail-links a {
+  color: var(--mint);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.guardrail-links a:hover {
+  text-decoration: underline;
+}
+
+.exposure-heading {
+  margin-bottom: 12px;
+}
+
+.exposure-heading h3 {
+  margin: 0;
+}
+
+.exposure-inputs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.exposure-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.exposure-field .sidebar-input {
+  border: 1px solid var(--line);
+  height: 38px;
+}
+
+.washsale-locked {
+  border-color: rgba(241, 148, 138, 0.55);
+}
+
+.washsale-note {
+  margin-bottom: 10px;
+}
+
+.washsale-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.washsale-input {
+  max-width: 210px;
+  border: 1px solid var(--line);
+  height: 38px;
+}
+
+.washsale-clear-btn {
+  padding: 9px 12px;
+}
+
+.washsale-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.washsale-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  background: rgba(178, 34, 34, 0.22);
+  border: 1px solid rgba(241, 148, 138, 0.4);
+  color: #ffd5d0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.washsale-pill button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+/* News & catalyst check panel */
+.news-panel {
+  border-left: 4px solid var(--line);
+}
+
+.news-panel.tone-danger {
+  border-left-color: #d94b4b;
+}
+
+.news-panel.tone-no-catalyst,
+.news-panel.tone-short-friendly {
+  border-left-color: var(--mint);
+}
+
+.news-panel.tone-review {
+  border-left-color: #f4d03f;
+}
+
+.catalyst-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 4px;
+  letter-spacing: 0.3px;
+}
+
+.catalyst-badge.tone-danger {
+  background: rgba(217, 75, 75, 0.22);
+  color: #ff9c9c;
+  border: 1px solid rgba(217, 75, 75, 0.5);
+}
+
+.catalyst-badge.tone-no-catalyst,
+.catalyst-badge.tone-short-friendly {
+  background: rgba(156, 221, 190, 0.15);
+  color: var(--mint);
+  border: 1px solid rgba(156, 221, 190, 0.35);
+}
+
+.catalyst-badge.tone-review {
+  background: rgba(244, 208, 63, 0.16);
+  color: #f7df79;
+  border: 1px solid rgba(244, 208, 63, 0.4);
+}
+
+.news-summary {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.news-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.news-item {
+  padding: 10px 12px;
+  border-bottom: 1px solid #26362e;
+  background: var(--surface-soft);
+}
+
+.news-item.older {
+  opacity: 0.72;
+}
+
+.news-item:last-child {
+  border-bottom: 0;
+}
+
+.news-item-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 4px;
+  font-size: 10px;
+}
+
+.news-cat-tag {
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(145, 163, 154, 0.16);
+  color: var(--ink);
+}
+
+.news-cat-tag.cat-hard_catalyst {
+  background: rgba(217, 75, 75, 0.25);
+  color: #ff9c9c;
+}
+
+.news-cat-tag.cat-dilution_bearish {
+  background: rgba(156, 221, 190, 0.18);
+  color: var(--mint);
+}
+
+.news-cat-tag.cat-fluff_pr,
+.news-cat-tag.cat-mover_recap {
+  background: rgba(244, 208, 63, 0.16);
+  color: #f7df79;
+}
+
+.news-fresh-tag {
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(0, 180, 216, 0.2);
+  color: #7ee0f5;
+}
+
+.news-publisher,
+.news-age {
+  color: var(--muted);
+}
+
+.news-age {
+  margin-left: auto;
+}
+
+.news-title-link {
+  display: block;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.news-title-link:hover {
+  color: var(--mint);
+  text-decoration: underline;
+}
+
+.news-empty {
+  padding: 18px 12px;
+}
+
 .inspector-section {
   padding: 20px;
   margin-top: 16px;
@@ -1530,7 +1916,8 @@ body {
   .intraday-grid,
   .stock-analyzer-grid,
   .compare-controls,
-  .score-breakdown {
+  .score-breakdown,
+  .exposure-inputs {
     grid-template-columns: 1fr;
   }
 

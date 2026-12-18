@@ -358,6 +358,138 @@ async function fetchYahooFinancials(symbol) {
   }
 }
 
+async function fetchYahooNews(symbol) {
+  try {
+    const url = new URL('https://query1.finance.yahoo.com/v1/finance/search');
+    url.searchParams.set('q', symbol);
+    url.searchParams.set('quotesCount', '0');
+    url.searchParams.set('newsCount', '12');
+
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(6_000),
+      headers: { 'user-agent': YAHOO_USER_AGENT },
+    });
+    if (!response.ok) return [];
+
+    const json = await response.json();
+    const upper = symbol.toUpperCase();
+    const rawItems = json.news || [];
+
+    const relevant = rawItems.filter(item => {
+      const tickers = (item.relatedTickers || []).map(t => String(t).toUpperCase());
+      const titleUpper = String(item.title || '').toUpperCase();
+      return tickers.includes(upper) || titleUpper.includes(upper);
+    });
+
+    const chosen = relevant.length ? relevant : rawItems.slice(0, 5);
+    const nowMs = Date.now();
+
+    return chosen
+      .map(item => {
+        const publishedMs = item.providerPublishTime ? item.providerPublishTime * 1000 : null;
+        const ageHours = publishedMs ? Math.max(0, (nowMs - publishedMs) / 3_600_000) : null;
+        return {
+          title: item.title || 'Untitled',
+          publisher: item.publisher || 'Unknown',
+          link: item.link || '',
+          publishedAt: publishedMs ? new Date(publishedMs).toISOString() : null,
+          ageHours,
+          isFresh: ageHours !== null && ageHours <= 48,
+          relatedTickers: item.relatedTickers || [],
+        };
+      })
+      .sort((a, b) => (a.ageHours ?? Infinity) - (b.ageHours ?? Infinity))
+      .slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+const HARD_CATALYST_PATTERN =
+  /\b(acquir\w*|acquisition|buyout|merger|take[- ]private|tender offer|fda approv\w*|fda clear\w*|phase\s*(?:iii|3)\b|breakthrough therapy|orphan drug|pivotal trial|primary endpoint|positive top-?line|beats? estimates|earnings beat|raises guidance|record revenue|revenue surges?|awarded .* contract|defense contract|government contract|multi-year contract|strategic investment)\b/i;
+
+const DILUTION_PATTERN =
+  /\b(public offering|direct offering|registered direct|private placement|shelf registration|form s-3|at-the-market|atm offering|warrant(?:s)?\b|reverse (?:stock )?split|delisting|deficiency notice|bankruptcy|chapter 11|sec investigation)\b/i;
+
+const FLUFF_PR_PATTERN =
+  /\b(non-binding|memorandum of understanding|mou\b|letter of intent|loi\b|pilot\b|to explore|exploratory|blockchain|crypto treasury|bitcoin treasury|ai initiative|metaverse|web3|fireside chat|presents at|conference)\b/i;
+
+const MOVER_RECAP_PATTERN =
+  /\b(top premarket|premarket gainers?|why .* stock is|what['’]s fueling|whats fueling|biggest movers?|midday movers?|stocks? to watch|moving .* today|surged over|skyrockets?|soars? \d+%)\b/i;
+
+function classifyHeadline(title = '') {
+  if (HARD_CATALYST_PATTERN.test(title)) {
+    return { category: 'HARD_CATALYST', label: 'Hard Catalyst' };
+  }
+  if (DILUTION_PATTERN.test(title)) {
+    return { category: 'DILUTION_BEARISH', label: 'Dilution / Supply' };
+  }
+  if (FLUFF_PR_PATTERN.test(title)) {
+    return { category: 'FLUFF_PR', label: 'Fluff / MOU' };
+  }
+  if (MOVER_RECAP_PATTERN.test(title)) {
+    return { category: 'MOVER_RECAP', label: 'Mover Recap' };
+  }
+  return { category: 'GENERAL', label: 'News' };
+}
+
+function analyzeNewsCatalyst(articles) {
+  const classified = articles.map(article => ({
+    ...article,
+    ...classifyHeadline(article.title),
+  }));
+
+  const fresh = classified.filter(item => item.isFresh);
+  const hasHardCatalyst = fresh.some(item => item.category === 'HARD_CATALYST');
+  const hasDilution = fresh.some(item => item.category === 'DILUTION_BEARISH');
+  const hasGeneral = fresh.some(item => item.category === 'GENERAL');
+  const hasFluffOrRecap = fresh.some(
+    item => item.category === 'FLUFF_PR' || item.category === 'MOVER_RECAP',
+  );
+
+  let verdict = 'NO_NEWS';
+  let label = 'No Clear Catalyst (48h)';
+  let tone = 'no-catalyst';
+  let summary =
+    'No fresh company catalyst found in Yahoo Finance news over the last 48 hours — possible sympathy, low-float squeeze, or unannounced move. Verify SEC EDGAR 8-K filings before shorting.';
+
+  if (hasHardCatalyst) {
+    verdict = 'HARD_CATALYST';
+    label = 'Real Catalyst Detected';
+    tone = 'danger';
+    summary =
+      'Fresh buyout, FDA, earnings, or major contract headline detected in the last 48 hours — high risk stepping in front of a fundamental re-rating.';
+  } else if (hasDilution) {
+    verdict = 'DILUTION_BEARISH';
+    label = 'Dilution / Supply News';
+    tone = 'short-friendly';
+    summary =
+      'Fresh offering, warrant, S-3, or reverse-split headline detected — overhead supply catalyst (still check borrow & squeeze risk).';
+  } else if (hasGeneral) {
+    verdict = 'GENERAL_NEWS';
+    label = 'Fresh News — Read Headlines';
+    tone = 'review';
+    summary =
+      'Fresh headline(s) published in the last 48 hours. Read the articles below and check SEC filings to confirm whether the move is justified.';
+  } else if (hasFluffOrRecap) {
+    verdict = 'FLUFF_ONLY';
+    label = 'Weak / Fluff PR Only';
+    tone = 'no-catalyst';
+    summary =
+      'Only non-binding MOU, exploratory pilot, or mover-recap headlines found in the last 48 hours — weak fundamental justification. Confirm no separate SEC 8-K exists.';
+  }
+
+  return {
+    verdict,
+    label,
+    tone,
+    summary,
+    freshCount: fresh.length,
+    totalCount: classified.length,
+    articles: classified,
+  };
+}
+
 function getSeriesValue(seriesMap, prefix, metric, offsetFromEnd = 0) {
   const arr = seriesMap[`${prefix}${metric}`];
   if (!arr || arr.length <= offsetFromEnd) return NaN;
@@ -523,7 +655,160 @@ function estimateBorrowStatus(data) {
   };
 }
 
-function calculateShortScore(data) {
+function analyzeRollover(activeSession, dayHigh) {
+  if (!activeSession.length || !dayHigh) {
+    return {
+      status: 'STILL_SQUEEZING',
+      label: 'No rejection yet',
+      lower_high_confirmed: false,
+      bars_since_hod: 0,
+      bounce_high: null,
+    };
+  }
+
+  let hodIndex = 0;
+  let bestHigh = -Infinity;
+  activeSession.forEach((row, index) => {
+    const high = Number.isFinite(row.high) ? row.high : row.close;
+    if (high >= bestHigh) {
+      bestHigh = high;
+      hodIndex = index;
+    }
+  });
+
+  const latestClose = activeSession.at(-1).close;
+  const dropFromHigh = (dayHigh - latestClose) / dayHigh;
+  const barsSinceHod = activeSession.length - 1 - hodIndex;
+
+  let bounceHigh = null;
+  let lowerHighConfirmed = false;
+
+  if (barsSinceHod >= 6 && dropFromHigh >= 0.08) {
+    const afterHod = activeSession.slice(hodIndex + 1);
+    const split = Math.max(2, Math.floor(afterHod.length / 2));
+    const retestSlice = afterHod.slice(split);
+    if (retestSlice.length) {
+      bounceHigh = retestSlice.reduce(
+        (maxVal, row) => Math.max(maxVal, Number.isFinite(row.high) ? row.high : row.close),
+        -Infinity,
+      );
+      if (bounceHigh < dayHigh * 0.97 && latestClose < bounceHigh) {
+        lowerHighConfirmed = true;
+      }
+    }
+  }
+
+  if (lowerHighConfirmed) {
+    return {
+      status: 'CONFIRMED_LOWER_HIGH',
+      label: 'Lower high confirmed',
+      lower_high_confirmed: true,
+      bars_since_hod: barsSinceHod,
+      bounce_high: bounceHigh,
+    };
+  }
+
+  if (dropFromHigh >= 0.05 && barsSinceHod >= 3) {
+    return {
+      status: 'INITIAL_PULLBACK',
+      label: 'Pullback (unconfirmed)',
+      lower_high_confirmed: false,
+      bars_since_hod: barsSinceHod,
+      bounce_high: bounceHigh,
+    };
+  }
+
+  return {
+    status: 'STILL_SQUEEZING',
+    label: 'Near HOD / No rejection',
+    lower_high_confirmed: false,
+    bars_since_hod: barsSinceHod,
+    bounce_high: bounceHigh,
+  };
+}
+
+function evaluateGuardrails(data, rollover, borrow) {
+  const squeezeReasons = [];
+
+  if (data.float_shares > 0 && data.float_shares < 5_000_000) {
+    squeezeReasons.push('Micro-float (< 5M shares) — extreme supply squeeze and forced buy-in risk.');
+  } else if (data.float_shares > 0 && data.float_shares < 10_000_000 && data.gain_24h > 0.4) {
+    squeezeReasons.push('Low float (< 10M shares) with a large intraday spike.');
+  }
+
+  if (data.ctb_estimated && data.ctb_estimated > 50) {
+    squeezeReasons.push(
+      `Estimated borrow cost is ${data.ctb_estimated.toFixed(1)}% APY — severe HTB / Reg SHO recall risk.`,
+    );
+  }
+
+  if (data.short_pct_float > 0.2) {
+    squeezeReasons.push(
+      `Short interest is ${(data.short_pct_float * 100).toFixed(1)}% of float — elevated squeeze and Reg SHO threshold risk.`,
+    );
+  }
+
+  if (data.gain_24h >= 2.0 && rollover.status === 'STILL_SQUEEZING') {
+    squeezeReasons.push(
+      'Unconfirmed +200% parabolic spike near HOD — do NOT average into +200% / +400% / +600% rungs.',
+    );
+  }
+
+  const extremeByFloat =
+    data.float_shares > 0 && data.float_shares < 5_000_000 && data.gain_24h >= 0.5;
+  const extremeByCtb = Boolean(data.ctb_estimated && data.ctb_estimated > 50);
+  const extremeBySpike = data.gain_24h >= 2.0 && rollover.status === 'STILL_SQUEEZING';
+
+  const squeezeRisk =
+    extremeByCtb || extremeByFloat || extremeBySpike
+      ? 'EXTREME'
+      : squeezeReasons.length >= 2 ||
+          data.short_pct_float > 0.2 ||
+          (data.float_shares > 0 && data.float_shares < 10_000_000 && data.gain_24h > 0.4)
+        ? 'HIGH'
+        : squeezeReasons.length === 1 || data.gain_24h >= 1.0
+          ? 'MODERATE'
+          : 'LOW';
+
+  const sizeMultiplier =
+    squeezeRisk === 'EXTREME'
+      ? 0.25
+      : squeezeRisk === 'HIGH'
+        ? 0.5
+        : squeezeRisk === 'MODERATE'
+          ? 0.75
+          : 1.0;
+
+  const scalingRule =
+    rollover.status === 'CONFIRMED_LOWER_HIGH'
+      ? 'Lower high confirmed off HOD. Only add on failed bounces strictly inside your upfront exposure cap — never blindly by % rungs.'
+      : rollover.status === 'INITIAL_PULLBACK'
+        ? 'Initial pullback off HOD, but no confirmed lower high yet. Keep size capped and cut above HOD rather than scaling against a re-squeeze.'
+        : 'DO NOT SCALE IN — price has not rejected HOD. Never average blindly at +200%, +400%, or +600%; cut or wait for a confirmed lower high.';
+
+  const hasWeakFundamentals =
+    (data.z_score !== null && data.z_score < 1.8) ||
+    (data.f_score !== null && data.f_score <= 2) ||
+    (data.cash_runway_months !== null && data.cash_runway_months < 6);
+
+  const fundamentalSqueezeWarning =
+    hasWeakFundamentals && (squeezeRisk === 'EXTREME' || squeezeRisk === 'HIGH')
+      ? 'Weak fundamentals do NOT protect against a short-term supply squeeze, HTB recall, or Reg SHO forced buy-in.'
+      : null;
+
+  return {
+    squeeze_risk: squeezeRisk,
+    squeeze_reasons: squeezeReasons,
+    size_multiplier: sizeMultiplier,
+    rollover,
+    scaling_rule: scalingRule,
+    fundamental_squeeze_warning: fundamentalSqueezeWarning,
+    reg_sho_risk:
+      squeezeRisk === 'EXTREME' || data.short_pct_float > 0.2 || borrow.status.includes('Hard to Borrow'),
+  };
+}
+
+function calculateShortScore(data, rollover, guardrails, news) {
   let score = 0;
   const boosters = [];
   const penalties = [];
@@ -562,6 +847,10 @@ function calculateShortScore(data) {
     penalties.push({ points: -15, description: 'Price is at or below VWAP.' });
   }
 
+  if (rollover.lower_high_confirmed) {
+    score += 15;
+    boosters.push({ points: 15, description: 'Confirmed lower high / rejection off day high.' });
+  }
   if (data.float_shares > 0 && data.float_shares <= 10_000_000) {
     score += 10;
     boosters.push({ points: 10, description: 'Float is 10 million shares or less.' });
@@ -580,27 +869,78 @@ function calculateShortScore(data) {
   }
   if (data.drop_from_high <= 0.05) {
     score -= 30;
-    penalties.push({ points: -30, description: 'Price is still within 5% of the day high.' });
+    penalties.push({ points: -30, description: 'Price is still within 5% of the day high — do not scale in.' });
+  }
+  if (data.gain_24h >= 2.0 && !rollover.lower_high_confirmed) {
+    score -= 25;
+    penalties.push({
+      points: -25,
+      description: 'Unconfirmed +200% parabolic spike — avoid averaging against a squeeze.',
+    });
   }
   if (data.ctb_estimated && data.ctb_estimated > 50) {
     score -= 15;
     penalties.push({ points: -15, description: 'Estimated borrow cost is above 50% APY.' });
   }
+  if (data.short_pct_float > 0.2) {
+    score -= 20;
+    penalties.push({
+      points: -20,
+      description: 'Short interest exceeds 20% of float — high squeeze & Reg SHO risk.',
+    });
+  }
+  if (news?.verdict === 'HARD_CATALYST') {
+    score -= 25;
+    penalties.push({
+      points: -25,
+      description: 'Fresh hard catalyst in last 48h news (buyout/FDA/earnings/contract).',
+    });
+  } else if (news?.verdict === 'DILUTION_BEARISH') {
+    score += 10;
+    boosters.push({
+      points: 10,
+      description: 'Fresh dilution / offering / reverse-split news in last 48h.',
+    });
+  } else if (
+    data.gain_24h >= 0.5 &&
+    (news?.verdict === 'NO_NEWS' || news?.verdict === 'FLUFF_ONLY')
+  ) {
+    score += 10;
+    boosters.push({
+      points: 10,
+      description: 'Spiking with no hard catalyst found in last 48h news (verify SEC filings).',
+    });
+  }
 
   const finalScore = Math.max(0, Math.min(100, score));
   const status =
-    finalScore >= 75 && data.price > data.vwap
-      ? 'TRIGGER'
-      : finalScore >= 55
-        ? 'ARMED'
-        : 'CANDIDATE';
+    guardrails.squeeze_risk === 'EXTREME' && rollover.status === 'STILL_SQUEEZING'
+      ? 'SQUEEZE RISK'
+      : news?.verdict === 'HARD_CATALYST' && finalScore >= 55
+        ? 'CATALYST CAUTION'
+        : finalScore >= 75 &&
+            data.price > data.vwap &&
+            data.drop_from_high > 0.05 &&
+            guardrails.squeeze_risk !== 'EXTREME'
+          ? 'TRIGGER'
+          : finalScore >= 55 && rollover.status === 'STILL_SQUEEZING'
+            ? 'WAIT FOR ROLLOVER'
+            : finalScore >= 55
+              ? 'ARMED'
+              : 'CANDIDATE';
 
   const message =
-    status === 'TRIGGER'
-      ? 'Extended above VWAP. Review the fade location and borrow risk.'
-      : status === 'ARMED'
-        ? 'Monitor price action and confirmation above VWAP.'
-        : 'Lacks a strong extension or has already broken down.';
+    status === 'SQUEEZE RISK'
+      ? 'Active squeeze / extreme borrow risk. Do NOT scale into +200%/+400%/+600% rungs — verify locate and wait for rejection.'
+      : status === 'CATALYST CAUTION'
+        ? 'Fresh hard catalyst detected in news — verify whether the spike is a genuine fundamental re-rating before shorting.'
+        : status === 'TRIGGER'
+          ? 'Extended above VWAP with rejection off HOD. Cap total exposure upfront and confirm locate stability.'
+          : status === 'WAIT FOR ROLLOVER'
+            ? 'Extended, but still near HOD. Wait for a confirmed lower high before committing size.'
+            : status === 'ARMED'
+              ? 'Monitor price action and confirmation above VWAP within your hard ticker exposure cap.'
+              : 'Lacks a strong extension or has already broken down.';
 
   return {
     score: finalScore,
@@ -650,9 +990,10 @@ async function fetchInspectorAnalysis(symbol) {
     throw new Error('Could not retrieve data for this ticker.');
   }
 
-  const [info, seriesMap] = await Promise.all([
+  const [info, seriesMap, rawNews] = await Promise.all([
     fetchYahooQuoteInfo(symbol),
     fetchYahooFinancials(symbol),
+    fetchYahooNews(symbol),
   ]);
 
   const latestTradeDate = EASTERN_DATE_KEY_FORMATTER.format(new Date(rows.at(-1).date));
@@ -716,12 +1057,17 @@ async function fetchInspectorAnalysis(symbol) {
     ...shortMetrics,
   };
 
+  const rollover = analyzeRollover(activeSession, dayHigh);
   const borrow = estimateBorrowStatus(data);
-  const score = calculateShortScore(data);
+  const guardrails = evaluateGuardrails(data, rollover, borrow);
+  const news = analyzeNewsCatalyst(rawNews);
+  const score = calculateShortScore(data, rollover, guardrails, news);
 
   return {
     data,
     borrow,
+    guardrails,
+    news,
     score,
     history: rows,
     updatedAt: new Date().toISOString(),

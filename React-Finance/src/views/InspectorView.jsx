@@ -174,7 +174,7 @@ function ScorePointsColumn({ title, points, emptyMessage, className }) {
   );
 }
 
-function GuardrailsPanel({ guardrails, borrow }) {
+function GuardrailsPanel({ guardrails, borrow, regSho }) {
   if (!guardrails) return null;
   const riskLevel = guardrails.squeeze_risk || 'LOW';
   const riskClass = riskLevel.toLowerCase();
@@ -197,11 +197,34 @@ function GuardrailsPanel({ guardrails, borrow }) {
           <span className={`rollover-badge ${rolloverClass}`}>
             {rollover.label || 'No rejection yet'}
           </span>
+          {regSho?.checked ? (
+            <span className={`regsho-badge ${regSho.onThresholdList ? 'listed' : 'clear'}`}>
+              {regSho.onThresholdList
+                ? `⚠ ON NASDAQ REG SHO (${regSho.asOfDate || 'latest'})`
+                : `✓ Clear: Nasdaq Reg SHO (${regSho.asOfDate || 'latest'})`}
+            </span>
+          ) : (
+            <span className="regsho-badge unknown">Reg SHO check unavailable</span>
+          )}
         </div>
         <span className="section-caption">
           Max cap throttle: {Math.round((guardrails.size_multiplier ?? 1) * 100)}% · {borrow?.status}
         </span>
       </div>
+
+      {regSho?.onThresholdList && (
+        <div className="guardrail-regsho-alert">
+          <strong>NASDAQ REG SHO THRESHOLD ALERT:</strong> This ticker is on the official Nasdaq
+          Reg SHO Threshold List as of <strong>{regSho.asOfDate}</strong>
+          {regSho.securityName ? ` (${regSho.securityName})` : ''}. Persistent fails-to-deliver
+          (FTDs) trigger mandatory close-out rules and sudden forced buy-ins at unfavorable prints.{' '}
+          {regSho.sourceUrl && (
+            <a href={regSho.sourceUrl} target="_blank" rel="noreferrer">
+              View official Nasdaq file ↗
+            </a>
+          )}
+        </div>
+      )}
 
       <div className="guardrail-rule-box">
         <strong>Inverted Scaling Rule: </strong>
@@ -230,9 +253,13 @@ function GuardrailsPanel({ guardrails, borrow }) {
       </div>
 
       <div className="guardrail-links">
-        <span className="section-caption">Pre-check Reg SHO / Threshold exposure before sizing up:</span>
+        <span className="section-caption">
+          {regSho?.checked
+            ? `Auto-checked ${regSho.totalListed} Nasdaq Reg SHO symbols (${regSho.asOfDate}). For NYSE-listed tickers, also check:`
+            : 'Pre-check Reg SHO / Threshold exposure before sizing up:'}
+        </span>
         <a
-          href="https://www.nasdaqtrader.com/trader.aspx?id=RegSHOThreshold"
+          href={regSho?.sourceUrl || 'https://www.nasdaqtrader.com/trader.aspx?id=RegSHOThreshold'}
           target="_blank"
           rel="noreferrer"
         >
@@ -523,8 +550,19 @@ function WashSaleGuardrail({ ticker }) {
   );
 }
 
-function CriteriaPanel({ data, score }) {
+function CriteriaPanel({ data, score, regSho }) {
   const criteriaRows = [
+    {
+      metric: 'Nasdaq Reg SHO List',
+      target: 'Not Listed (Clean)',
+      value: regSho?.checked ? !regSho.onThresholdList : null,
+      valueText: regSho?.checked
+        ? regSho.onThresholdList
+          ? `LISTED (${regSho.asOfDate || 'latest'})`
+          : `Clear (${regSho.asOfDate || 'latest'})`
+        : 'Unavailable',
+      predicate: Boolean(regSho?.checked && !regSho.onThresholdList),
+    },
     {
       metric: 'Altman Z-Score',
       target: '< 1.8 (Distress)',
@@ -661,6 +699,7 @@ export function InspectorView({ ticker, tickers, onTickerChange, refresh, onRefr
   const score = state.payload?.score;
   const borrow = state.payload?.borrow;
   const guardrails = state.payload?.guardrails;
+  const regSho = state.payload?.regSho;
   const news = state.payload?.news;
   const history = state.payload?.history || [];
 
@@ -770,7 +809,7 @@ export function InspectorView({ ticker, tickers, onTickerChange, refresh, onRefr
         ))}
       </div>
 
-      <GuardrailsPanel guardrails={guardrails} borrow={borrow} />
+      <GuardrailsPanel guardrails={guardrails} borrow={borrow} regSho={regSho} />
 
       <NewsCatalystPanel ticker={ticker} news={news} />
 
@@ -778,7 +817,7 @@ export function InspectorView({ ticker, tickers, onTickerChange, refresh, onRefr
 
       <ExposurePlanner data={data} guardrails={guardrails} />
 
-      {data && <CriteriaPanel data={data} score={score} />}
+      {data && <CriteriaPanel data={data} score={score} regSho={regSho} />}
 
       <section className="surface inspector-section">
         <h3>Intraday Baseline Chart (5-Day · US/Eastern)</h3>

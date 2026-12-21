@@ -1442,6 +1442,49 @@ body {
   border: 1px solid rgba(232, 155, 138, 0.45);
 }
 
+.regsho-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 4px;
+  letter-spacing: 0.3px;
+}
+
+.regsho-badge.listed {
+  background: #b22222;
+  color: #ffffff;
+  border: 1px solid #ff8c8c;
+}
+
+.regsho-badge.clear {
+  background: rgba(156, 221, 190, 0.14);
+  color: var(--mint);
+  border: 1px solid rgba(156, 221, 190, 0.35);
+}
+
+.regsho-badge.unknown {
+  background: var(--surface-soft);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.guardrail-regsho-alert {
+  margin-bottom: 10px;
+  background: rgba(178, 34, 34, 0.32);
+  border: 1px solid #ff7b7b;
+  border-radius: 7px;
+  padding: 11px 13px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #ffe8e6;
+}
+
+.guardrail-regsho-alert a {
+  color: #ffffff;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
 .guardrail-rule-box {
   background: var(--surface-soft);
   border: 1px solid var(--line);

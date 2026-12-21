@@ -358,6 +358,114 @@ async function fetchYahooFinancials(symbol) {
   }
 }
 
+function formatYmdToIso(ymd) {
+  if (!ymd || ymd.length !== 8) return null;
+  return `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}`;
+}
+
+function parseNasdaqRegShoText(text) {
+  const lines = String(text || '').trim().split(/\r?\n/);
+  if (!lines.length || !/^Symbol\|/i.test(lines[0])) {
+    return null;
+  }
+
+  const symbols = new Map();
+  for (let i = 1; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (!line || !line.includes('|')) continue;
+    const parts = line.split('|');
+    const symbol = (parts[0] || '').trim().toUpperCase();
+    if (!symbol) continue;
+    symbols.set(symbol, {
+      symbol,
+      securityName: (parts[1] || '').trim(),
+      marketCategory: (parts[2] || '').trim(),
+      regShoFlag: (parts[3] || '').trim(),
+      rule3210: (parts[4] || '').trim(),
+    });
+  }
+  return symbols;
+}
+
+async function fetchNasdaqRegShoList() {
+  const pageUrl = 'https://www.nasdaqtrader.com/trader.aspx?id=RegSHOThreshold';
+  const candidateYmds = [];
+
+  try {
+    const pageResp = await fetch(pageUrl, {
+      signal: AbortSignal.timeout(6_000),
+      headers: { 'user-agent': YAHOO_USER_AGENT },
+    });
+    if (pageResp.ok) {
+      const html = await pageResp.text();
+      const match = html.match(/regsho\/nasdaqth(\d{8})\.txt/i);
+      if (match?.[1]) {
+        candidateYmds.push(match[1]);
+      }
+    }
+  } catch {
+    // Fall through to recent date probing below.
+  }
+
+  for (let daysBack = 0; daysBack < 7; daysBack += 1) {
+    const dt = new Date(Date.now() - daysBack * 86_400_000);
+    const ymd = EASTERN_DATE_KEY_FORMATTER.format(dt).replace(/-/g, '');
+    if (!candidateYmds.includes(ymd)) {
+      candidateYmds.push(ymd);
+    }
+  }
+
+  for (const ymd of candidateYmds) {
+    const txtUrl = `https://www.nasdaqtrader.com/dynamic/symdir/regsho/nasdaqth${ymd}.txt`;
+    try {
+      const resp = await fetch(txtUrl, {
+        signal: AbortSignal.timeout(6_000),
+        headers: { 'user-agent': YAHOO_USER_AGENT },
+      });
+      if (!resp.ok) continue;
+      const text = await resp.text();
+      const symbols = parseNasdaqRegShoText(text);
+      if (symbols) {
+        return {
+          checked: true,
+          asOfDate: formatYmdToIso(ymd),
+          sourceUrl: txtUrl,
+          totalListed: symbols.size,
+          symbols,
+          error: null,
+        };
+      }
+    } catch {
+      // Try next candidate date.
+    }
+  }
+
+  return {
+    checked: false,
+    asOfDate: null,
+    sourceUrl: pageUrl,
+    totalListed: 0,
+    symbols: new Map(),
+    error: 'Could not reach Nasdaq Reg SHO threshold feed.',
+  };
+}
+
+async function checkNasdaqRegSho(symbol) {
+  const list = await cached('regsho:nasdaq', fetchNasdaqRegShoList, 15 * 60_000);
+  const entry = list.symbols.get(symbol.toUpperCase()) || null;
+  return {
+    checked: list.checked,
+    onThresholdList: Boolean(entry),
+    asOfDate: list.asOfDate,
+    sourceUrl: list.sourceUrl,
+    totalListed: list.totalListed,
+    securityName: entry?.securityName || null,
+    marketCategory: entry?.marketCategory || null,
+    rule3210: entry?.rule3210 === 'Y',
+    error: list.error,
+  };
+}
+
 async function fetchYahooNews(symbol) {
   try {
     const url = new URL('https://query1.finance.yahoo.com/v1/finance/search');
@@ -727,8 +835,14 @@ function analyzeRollover(activeSession, dayHigh) {
   };
 }
 
-function evaluateGuardrails(data, rollover, borrow) {
+function evaluateGuardrails(data, rollover, borrow, regSho) {
   const squeezeReasons = [];
+
+  if (regSho?.onThresholdList) {
+    squeezeReasons.push(
+      `LISTED ON NASDAQ REG SHO THRESHOLD LIST (as of ${regSho.asOfDate || 'latest filing'}) — persistent fails-to-deliver (FTDs) and mandatory close-out / forced buy-in risk.`,
+    );
+  }
 
   if (data.float_shares > 0 && data.float_shares < 5_000_000) {
     squeezeReasons.push('Micro-float (< 5M shares) — extreme supply squeeze and forced buy-in risk.');
@@ -754,13 +868,14 @@ function evaluateGuardrails(data, rollover, borrow) {
     );
   }
 
+  const extremeByRegSho = Boolean(regSho?.onThresholdList);
   const extremeByFloat =
     data.float_shares > 0 && data.float_shares < 5_000_000 && data.gain_24h >= 0.5;
   const extremeByCtb = Boolean(data.ctb_estimated && data.ctb_estimated > 50);
   const extremeBySpike = data.gain_24h >= 2.0 && rollover.status === 'STILL_SQUEEZING';
 
   const squeezeRisk =
-    extremeByCtb || extremeByFloat || extremeBySpike
+    extremeByRegSho || extremeByCtb || extremeByFloat || extremeBySpike
       ? 'EXTREME'
       : squeezeReasons.length >= 2 ||
           data.short_pct_float > 0.2 ||
@@ -804,11 +919,14 @@ function evaluateGuardrails(data, rollover, borrow) {
     scaling_rule: scalingRule,
     fundamental_squeeze_warning: fundamentalSqueezeWarning,
     reg_sho_risk:
-      squeezeRisk === 'EXTREME' || data.short_pct_float > 0.2 || borrow.status.includes('Hard to Borrow'),
+      Boolean(regSho?.onThresholdList) ||
+      squeezeRisk === 'EXTREME' ||
+      data.short_pct_float > 0.2 ||
+      borrow.status.includes('Hard to Borrow'),
   };
 }
 
-function calculateShortScore(data, rollover, guardrails, news) {
+function calculateShortScore(data, rollover, guardrails, news, regSho) {
   let score = 0;
   const boosters = [];
   const penalties = [];
@@ -889,6 +1007,13 @@ function calculateShortScore(data, rollover, guardrails, news) {
       description: 'Short interest exceeds 20% of float — high squeeze & Reg SHO risk.',
     });
   }
+  if (regSho?.onThresholdList) {
+    score -= 35;
+    penalties.push({
+      points: -35,
+      description: `Listed on Nasdaq Reg SHO Threshold List (${regSho.asOfDate || 'latest'}) — mandatory close-out & forced buy-in risk.`,
+    });
+  }
   if (news?.verdict === 'HARD_CATALYST') {
     score -= 25;
     penalties.push({
@@ -914,33 +1039,37 @@ function calculateShortScore(data, rollover, guardrails, news) {
 
   const finalScore = Math.max(0, Math.min(100, score));
   const status =
-    guardrails.squeeze_risk === 'EXTREME' && rollover.status === 'STILL_SQUEEZING'
-      ? 'SQUEEZE RISK'
-      : news?.verdict === 'HARD_CATALYST' && finalScore >= 55
-        ? 'CATALYST CAUTION'
-        : finalScore >= 75 &&
-            data.price > data.vwap &&
-            data.drop_from_high > 0.05 &&
-            guardrails.squeeze_risk !== 'EXTREME'
-          ? 'TRIGGER'
-          : finalScore >= 55 && rollover.status === 'STILL_SQUEEZING'
-            ? 'WAIT FOR ROLLOVER'
-            : finalScore >= 55
-              ? 'ARMED'
-              : 'CANDIDATE';
+    regSho?.onThresholdList
+      ? 'REG SHO RISK'
+      : guardrails.squeeze_risk === 'EXTREME' && rollover.status === 'STILL_SQUEEZING'
+        ? 'SQUEEZE RISK'
+        : news?.verdict === 'HARD_CATALYST' && finalScore >= 55
+          ? 'CATALYST CAUTION'
+          : finalScore >= 75 &&
+              data.price > data.vwap &&
+              data.drop_from_high > 0.05 &&
+              guardrails.squeeze_risk !== 'EXTREME'
+            ? 'TRIGGER'
+            : finalScore >= 55 && rollover.status === 'STILL_SQUEEZING'
+              ? 'WAIT FOR ROLLOVER'
+              : finalScore >= 55
+                ? 'ARMED'
+                : 'CANDIDATE';
 
   const message =
-    status === 'SQUEEZE RISK'
-      ? 'Active squeeze / extreme borrow risk. Do NOT scale into +200%/+400%/+600% rungs — verify locate and wait for rejection.'
-      : status === 'CATALYST CAUTION'
-        ? 'Fresh hard catalyst detected in news — verify whether the spike is a genuine fundamental re-rating before shorting.'
-        : status === 'TRIGGER'
-          ? 'Extended above VWAP with rejection off HOD. Cap total exposure upfront and confirm locate stability.'
-          : status === 'WAIT FOR ROLLOVER'
-            ? 'Extended, but still near HOD. Wait for a confirmed lower high before committing size.'
-            : status === 'ARMED'
-              ? 'Monitor price action and confirmation above VWAP within your hard ticker exposure cap.'
-              : 'Lacks a strong extension or has already broken down.';
+    status === 'REG SHO RISK'
+      ? `ON NASDAQ REG SHO THRESHOLD LIST (${regSho.asOfDate || 'latest'}) — high forced buy-in & squeeze risk. Avoid scaling or pass.`
+      : status === 'SQUEEZE RISK'
+        ? 'Active squeeze / extreme borrow risk. Do NOT scale into +200%/+400%/+600% rungs — verify locate and wait for rejection.'
+        : status === 'CATALYST CAUTION'
+          ? 'Fresh hard catalyst detected in news — verify whether the spike is a genuine fundamental re-rating before shorting.'
+          : status === 'TRIGGER'
+            ? 'Extended above VWAP with rejection off HOD. Cap total exposure upfront and confirm locate stability.'
+            : status === 'WAIT FOR ROLLOVER'
+              ? 'Extended, but still near HOD. Wait for a confirmed lower high before committing size.'
+              : status === 'ARMED'
+                ? 'Monitor price action and confirmation above VWAP within your hard ticker exposure cap.'
+                : 'Lacks a strong extension or has already broken down.';
 
   return {
     score: finalScore,
@@ -990,10 +1119,11 @@ async function fetchInspectorAnalysis(symbol) {
     throw new Error('Could not retrieve data for this ticker.');
   }
 
-  const [info, seriesMap, rawNews] = await Promise.all([
+  const [info, seriesMap, rawNews, regSho] = await Promise.all([
     fetchYahooQuoteInfo(symbol),
     fetchYahooFinancials(symbol),
     fetchYahooNews(symbol),
+    checkNasdaqRegSho(symbol),
   ]);
 
   const latestTradeDate = EASTERN_DATE_KEY_FORMATTER.format(new Date(rows.at(-1).date));
@@ -1059,14 +1189,15 @@ async function fetchInspectorAnalysis(symbol) {
 
   const rollover = analyzeRollover(activeSession, dayHigh);
   const borrow = estimateBorrowStatus(data);
-  const guardrails = evaluateGuardrails(data, rollover, borrow);
+  const guardrails = evaluateGuardrails(data, rollover, borrow, regSho);
   const news = analyzeNewsCatalyst(rawNews);
-  const score = calculateShortScore(data, rollover, guardrails, news);
+  const score = calculateShortScore(data, rollover, guardrails, news, regSho);
 
   return {
     data,
     borrow,
     guardrails,
+    regSho,
     news,
     score,
     history: rows,
